@@ -134,4 +134,4 @@ publish/screenctl.fpk        # 构建产物（与 Release 保持一致）
 
 ## License
 
-MIT
+MITNC-1.0（MIT + NO CLAUDE），见 [LICENSE](LICENSE)。
