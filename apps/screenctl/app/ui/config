@@ -1,14 +1,17 @@
 {
   ".url": {
     "screenctl.main": {
-      "title": "屏幕开关",
+      "title": "屏幕控制开关",
       "icon": "images/icon_{0}.png",
       "type": "iframe",
       "protocol": "",
       "gatewayPrefix": "/app/screenctl",
       "gatewaySocket": "app.sock",
       "url": "/app/screenctl",
-      "allUsers": true
+      "allUsers": false,
+      "control": {
+        "accessPerm": "readonly"
+      }
     }
   }
 }

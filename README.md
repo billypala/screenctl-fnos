@@ -118,6 +118,14 @@ publish/screenctl.fpk        # 构建产物（与 Release 保持一致）
 
 ## 更新日志
 
+### 1.0.3
+- 按 fnOS 审核意见整改：拆分非 root Web 服务与特权助手（`cmd/main` 用 `runuser` 降权启动，Web 服务以包用户 `screenctl` 运行），特权动作统一经 `sudo -n` 交给独立 `priv-helper.sh`。
+- 缺失 `X-Trim-Isadmin` 身份头一律返回 403；入口设为管理员专用（`allUsers=false` + `accessPerm=readonly`）。
+- 保留 1.0.2 的 sudoers 幂等自愈；真机全新卸载重装验证通过。
+
+### 1.0.2
+- 修复全新安装后未生成 `/etc/sudoers.d/90-screenctl` 授权导致接口 500（`sudo: a password is required`）的问题：`config/privilege` 改 `run-as=root`，`cmd/main` 每次启动幂等执行 `ensure_sudoers()`。
+
 ### 1.0.1
 - 开屏即**实时检测屏幕真实状态**（读 `/sys/class/graphics/fb0/blank`，0=点亮/1=熄灭），按钮与硬件状态始终一致；sysfs 不可用时回退状态文件。
 - 重启后前端自动回连刷新，同步重启后的最新真实状态。

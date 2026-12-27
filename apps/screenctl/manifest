@@ -1,5 +1,5 @@
 appname=screenctl
-version=1.0.1
+version=1.0.3
 display_name=屏幕控制开关
 desc=NAS 屏幕与休眠快捷控制工具：一键点亮/熄灭屏幕（setterm，实时读取 fb0/blank 同步真实状态）、合盖不休眠开关（/etc/systemd/logind.conf，自动备份并可一键还原默认配置）、重启使合盖设置生效。开屏即实时检测硬件真实状态，按钮与屏幕/合盖实际状态保持一致，仅管理员可操作。
 source=thirdparty
@@ -14,4 +14,4 @@ install_dep_apps=nodejs_v22
 os_min_version=1.2.0
 ctl_stop=true
 checkport=false
-changelog=1.0.1：开屏即实时检测屏幕真实状态（读 /sys/class/graphics/fb0/blank，0=点亮/1=熄灭），按钮与硬件状态始终一致；重启后自动回连刷新同步最新状态。应用改名「屏幕控制开关」；重启按钮改名「重启生效」并与「合盖不休眠」用虚线圈为一组（重启使合盖设置生效）。1.0.0：首个版本。屏幕点亮/熄灭、合盖不休眠开关、一键重启三个控制；首次开启合盖不休眠时自动备份 logind.conf，关闭时还原默认配置。
+changelog=1.0.3：按审核意见整改——①拆分非 root Web 服务与特权助手：Web 服务以包用户身份运行（cmd/main 用 runuser 降权启动），特权动作统一经 sudo -n 交给独立 priv-helper.sh 执行，服务不再以 root 运行；②缺失 X-Trim-Isadmin 身份头时一律拒绝（403），不再有本地直连放行分支；③入口设置为管理员专用（allUsers=false + accessPerm=readonly）。保留 1.0.2 的 sudoers 幂等自愈。1.0.2：修复全新安装后未生成 /etc/sudoers.d 授权导致接口 500（sudo: a password is required）的问题。1.0.1：实时读取 fb0/blank 同步真实屏幕状态；应用改名「屏幕控制开关」，重启按钮改「重启生效」并与「合盖不休眠」分组。1.0.0：首个版本。

@@ -75,6 +75,11 @@ function runPriv(action) {
     console.log(`[mock] priv: ${action}`);
     return Promise.resolve({ ok: true, mock: true });
   }
+  // Web 服务始终以包用户运行，特权动作一律经 sudo -n 交给独立助手执行。
+  // 若检测到自身是 root（异常部署），仅告警，仍走 sudo，避免绕过白名单。
+  if (typeof process.getuid === 'function' && process.getuid() === 0) {
+    console.warn('[warn] web service is running as root; it should run as package user');
+  }
   return new Promise((resolve) => {
     execFile('sudo', ['-n', HELPER, action], { timeout: 20000, encoding: 'utf8' }, (err, stdout, stderr) => {
       if (err) {
@@ -89,10 +94,11 @@ function runPriv(action) {
 
 // ---------- HTTP 工具 ----------
 
-// 网关注入 X-Trim-Isadmin；无该头（本地直连调试）时放行
+// 管理员判定：只信任网关注入的 X-Trim-Isadmin
+// 缺失该头（如绕过网关直连 socket）一律拒绝，不接受任何本地放行开关
 function isAdmin(req) {
   const v = req.headers['x-trim-isadmin'];
-  return v === undefined || v === '' || v === '1' || v === 'true';
+  return v === '1' || v === 'true';
 }
 
 function sendJson(res, status, payload) {

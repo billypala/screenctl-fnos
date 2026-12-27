@@ -1,4 +1,8 @@
 #!/bin/bash
+### screenctl 生命周期：start / stop / status
+### 本应用使用 Root 模式安装（config/privilege run-as=root）：
+### 安装/启动阶段需要写 /etc/sudoers.d，包用户无此权限。
+### 控制动作仅限固定白名单（priv-helper.sh），且仅管理员可通过网关访问。
 
 LOG_FILE="${TRIM_PKGVAR}/app.log"
 PID_FILE="${TRIM_PKGVAR}/app.pid"
@@ -6,20 +10,59 @@ PID_FILE="${TRIM_PKGVAR}/app.pid"
 export PATH=/var/apps/nodejs_v22/target/bin:$PATH
 
 APP_DIR="${TRIM_APPDEST}/server"
-DATA_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
+APP_USER="${TRIM_USERNAME:-screenctl}"
 GATEWAY_PREFIX="/app/screenctl"
 SOCKET_PATH="${TRIM_APPDEST}/app.sock"
+SUDOERS_FILE="/etc/sudoers.d/90-screenctl"
 
-# 未声明或未挂载 data-share 时回退到运行时目录
+log_msg() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE" 2>/dev/null || true
+}
+
+# 数据目录（data-share 优先，否则回落到运行时目录）
+DATA_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
 if [ -z "$DATA_DIR" ] || [ ! -d "$DATA_DIR" ]; then
   DATA_DIR="${TRIM_PKGVAR}/data"
   log_msg "WARN: data-share unavailable, fallback to ${DATA_DIR}"
 fi
-
 mkdir -p "$DATA_DIR" 2>/dev/null
 
-log_msg() {
-  echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"
+# ---------- sudoers 自愈（幂等，每次 start 都执行） ----------
+# 安装钩子若因权限或执行顺序没写成，此处补写，保证提权链路始终可用
+ensure_sudoers() {
+  [ "$(id -u)" = "0" ] || { log_msg "WARN: not root, skip sudoers"; return 1; }
+  [ -d /etc/sudoers.d ] || mkdir -p /etc/sudoers.d 2>/dev/null
+
+  local helper="$APP_DIR/priv-helper.sh"
+  [ -f "$helper" ] || { log_msg "ERROR: helper not found: $helper"; return 1; }
+  chmod 755 "$helper" 2>/dev/null
+  local real
+  real="$(readlink -f "$helper" 2>/dev/null)"
+  [ -n "$real" ] || real="$helper"
+
+  local tmp="${SUDOERS_FILE}.tmp"
+  {
+    echo "Defaults:${APP_USER} !requiretty"
+    echo "${APP_USER} ALL=(root) NOPASSWD: ${real}"
+  } > "$tmp" 2>/dev/null || { log_msg "ERROR: cannot write $tmp"; return 1; }
+  chown root:root "$tmp" 2>/dev/null
+  chmod 0440 "$tmp" 2>/dev/null
+
+  if command -v visudo >/dev/null 2>&1; then
+    visudo -cf "$tmp" >/dev/null 2>&1
+    local vc=$?
+    log_msg "visudo check exit=$vc"
+    if [ "$vc" != "0" ]; then
+      rm -f "$tmp"
+      log_msg "ERROR: sudoers syntax invalid, aborted"
+      return 1
+    fi
+  fi
+
+  mv -f "$tmp" "$SUDOERS_FILE" 2>/dev/null || { log_msg "ERROR: cannot install sudoers"; return 1; }
+  chmod 0440 "$SUDOERS_FILE" 2>/dev/null
+  log_msg "OK: sudoers ${APP_USER} -> ${real}"
+  return 0
 }
 
 check_process() {
@@ -50,20 +93,54 @@ start_app() {
     return 1
   fi
 
+  # 每次启动都确保提权授权存在（幂等、可自愈）
+  ensure_sudoers
+
   log_msg "Starting ScreenCtl..."
 
-  rm -f "$SOCKET_PATH"
+  # 拆分职责：生命周期脚本以 root 运行（写 sudoers），Web 服务必须降权到包用户
+  if ! id "$APP_USER" >/dev/null 2>&1; then
+    log_msg "ERROR: package user $APP_USER not found"
+    echo "应用用户不存在：$APP_USER" > "$TRIM_TEMP_LOGFILE"
+    return 1
+  fi
+  if ! command -v runuser >/dev/null 2>&1; then
+    log_msg "ERROR: runuser not found, refuse to run web service as root"
+    echo "缺少 runuser，无法以非 root 身份启动 Web 服务" > "$TRIM_TEMP_LOGFILE"
+    return 1
+  fi
+
+  rm -f "$SOCKET_PATH" 2>/dev/null
+  chown "$APP_USER" "$TRIM_APPDEST" 2>/dev/null
+  chown -R "$APP_USER" "$DATA_DIR" 2>/dev/null
 
   cd "$APP_DIR" || return 1
 
-  PORT=5091 \
-  SOCKET_PATH="$SOCKET_PATH" \
-  GATEWAY_PREFIX="$GATEWAY_PREFIX" \
-  DATA_DIR="$DATA_DIR" \
-  node server.js >> "$LOG_FILE" 2>&1 &
+  runuser -u "$APP_USER" -- env \
+    PATH="$PATH" \
+    PORT=5091 \
+    SOCKET_PATH="$SOCKET_PATH" \
+    GATEWAY_PREFIX="$GATEWAY_PREFIX" \
+    DATA_DIR="$DATA_DIR" \
+    node server.js >> "$LOG_FILE" 2>&1 &
 
-  echo "$!" > "$PID_FILE"
-  log_msg "Started with pid $(cat "$PID_FILE")"
+  local launcher_pid=$!
+  local node_pid=""
+  local i=0
+  while [ "$i" -lt 10 ]; do
+    node_pid="$(pgrep -u "$APP_USER" -f "node server.js" 2>/dev/null | head -n 1)"
+    [ -n "$node_pid" ] && break
+    sleep 0.5
+    i=$((i + 1))
+  done
+
+  if [ -z "$node_pid" ]; then
+    node_pid="$launcher_pid"
+    log_msg "WARN: node pid not resolved, fallback to launcher pid $launcher_pid"
+  fi
+
+  echo "$node_pid" > "$PID_FILE"
+  log_msg "Started as user $APP_USER with pid $node_pid"
 }
 
 stop_app() {

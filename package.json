@@ -1,6 +1,6 @@
 {
   "name": "screenctl-fnos",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "private": true,
   "description": "屏幕控制开关 — fnOS 原生应用：实时检测并控制屏幕开关、合盖不休眠、重启使合盖设置生效。零依赖、零构建。",
   "scripts": {

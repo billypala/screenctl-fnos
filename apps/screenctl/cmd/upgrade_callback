@@ -3,7 +3,7 @@
 ### 安装后：授予应用用户免密 sudo 执行特权助手的权限（仅一个固定路径）
 ### 本钩子以 root 身份执行；失败不阻断安装
 
-APP="screenctl"
+APP="${TRIM_USERNAME:-screenctl}"
 SUDOERS_FILE="/etc/sudoers.d/90-screenctl"
 LOG_FILE="${TRIM_PKGVAR:-/tmp}/install.log"
 log() { echo "$(date '+%F %T') $*" >> "$LOG_FILE" 2>/dev/null || true; }
@@ -35,20 +35,25 @@ fi
 # sudo 直接执行需要可执行位（Windows 打包无法保留 exec bit，此处补齐）
 chmod 755 "$HELPER" 2>/dev/null
 
+[ -d /etc/sudoers.d ] || mkdir -p /etc/sudoers.d 2>/dev/null
 cat > "${SUDOERS_FILE}.tmp" <<EOF
+Defaults:${APP} !requiretty
 ${APP} ALL=(root) NOPASSWD: ${HELPER}
 EOF
 chown root:root "${SUDOERS_FILE}.tmp"
 chmod 0440 "${SUDOERS_FILE}.tmp"
 
-# 语法校验仅记录，不阻断（本环境 visudo 对正确内容返回 0；
-# 即便误报也不应删掉授权，否则按钮将永久无法提权）
 if command -v visudo >/dev/null 2>&1; then
-  visudo -cf "${SUDOERS_FILE}.tmp" >/dev/null 2>&1
-  log "visudo check exit=$?"
+  if visudo -cf "${SUDOERS_FILE}.tmp" >/dev/null 2>&1; then
+    log "visudo OK"
+  else
+    log "ERROR: visudo rejected generated sudoers, keep old file"
+    rm -f "${SUDOERS_FILE}.tmp"
+    exit 0
+  fi
 fi
 
 mv -f "${SUDOERS_FILE}.tmp" "$SUDOERS_FILE"
-chmod 440 "$SUDOERS_FILE" 2>/dev/null
-log "OK: sudoers granted, HELPER=$HELPER"
+chmod 0440 "$SUDOERS_FILE" 2>/dev/null
+log "OK: sudoers granted, USER=$APP HELPER=$HELPER"
 exit 0
